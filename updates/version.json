@@ -1,6 +1,1 @@
-{
-  "version": "1.2.0",
-  "file": "Tajer-Setup-1.2.0.exe",
-  "notes": "تحديث إلزامي للإصدار 1.1.1 إلى الإصدار 1.2.0.",
-  "downloadUrl": "https://github.com/youssefelesawi/tajer/releases/download/1.2.0/Tajer-Setup-1.2.0.exe"
-}
+{"notes":"تحديث إلزامي إلى الإصدار 1.2.2 يحتوي إصلاحات التنزيل والاستعادة وتسجيل الخروج.","version":"1.2.2","downloadUrl":"https://github.com/youssefelesawi/tajer/releases/download/1.2.2/Tajer-Setup-1.2.2.exe","file":"Tajer-Setup-1.2.2.exe"}
