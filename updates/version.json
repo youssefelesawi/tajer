@@ -1,7 +1,6 @@
 {
   "version": "1.2.3",
-  "file": "Tajer-Setup-1.2.3-Win10-11.exe",
+  "file": "Tajer-Setup-1.2.3.exe",
   "notes": "تحديث إلزامي إلى الإصدار 1.2.3 للحزم المحددة.",
-  "downloadUrl": "https://github.com/youssefelesawi/tajer/releases/download/1.2.3/Tajer-Setup-1.2.3-Win10-11.exe",
-  "osTargets": "win10"
+  "downloadUrl": "https://github.com/youssefelesawi/tajer/releases/download/1.2.3/Tajer-Setup-1.2.3.exe"
 }
