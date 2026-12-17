@@ -1187,6 +1187,14 @@ textarea.field-input { height: auto; min-height: 76px; padding: 10px 12px; resiz
     if (target.id === 'storePhone') { state.store.whatsapp = target.value; writePrefs(); return; }
   });
 
+  sheet.addEventListener('click', function (event) {
+    if (event.target === sheet) { sheet.hidden = true; sheet.innerHTML = ''; }
+  });
+
+  document.addEventListener('keydown', function (event) {
+    if (event.key === 'Escape' && !sheet.hidden) { sheet.hidden = true; sheet.innerHTML = ''; }
+  });
+
   window.addEventListener('hashchange', function () { render(); });
 
   render();
