@@ -346,3 +346,10 @@ button,input,select{font-family:inherit;font-size:inherit;color:inherit}
 .sectlbl{font-size:15px;color:var(--muted);margin-bottom:6px}
 .audit-row{display:flex;gap:10px;justify-content:space-between;font-size:14px;color:var(--muted);padding:4px 0;border-bottom:1px dashed var(--line)}
 .audit-row span:last-child{direction:ltr}
+
+.devices{margin:4px 0 10px}
+.dev-row{display:grid;grid-template-columns:1.2fr 1fr .8fr auto;gap:8px;align-items:center;
+  padding:6px 0;border-bottom:1px dashed var(--line);font-size:15px}
+.dev-row .mono{direction:ltr;text-align:left;color:var(--muted);font-size:14px}
+.dev-row .btn{padding:4px 12px;font-size:14px}
+@media (max-width:820px){.dev-row{grid-template-columns:1fr 1fr;row-gap:4px}}

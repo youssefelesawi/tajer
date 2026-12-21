@@ -152,6 +152,7 @@
     if (field.booleanValue !== undefined) return field.booleanValue;
     if (field.timestampValue !== undefined) return field.timestampValue;
     if (field.mapValue) return mapOf(field.mapValue.fields || {});
+    if (field.arrayValue) return (field.arrayValue.values || []).map(val);
     if (field.nullValue !== undefined) return null;
     return '';
   }
@@ -750,6 +751,8 @@
     $('edStatus').value = lic.status === 'blocked' ? 'blocked' : 'activated';
     $('editMsg').textContent = '';
     $('editMsg').className = 'form-msg';
+    $('edMax').value = lic.maxDevices || 1;
+    renderDevices(lic);
     renderAudit();
     $('editModal').hidden = false;
   }
@@ -814,6 +817,12 @@
       changed.push('الحالة');
     }
     var curExpiry = dateInputValue(lic.expiresAt);
+    var maxDevices = Math.max(1, Math.min(20, Number($('edMax').value) || 1));
+    if (maxDevices !== Number(lic.maxDevices || 1)) {
+      fields.maxDevices = { integerValue: String(maxDevices) };
+      paths.push('maxDevices');
+      changed.push('عدد الأجهزة المسموح');
+    }
     if (expiry !== curExpiry) {
       var iso = isoDate(expiry);
       fields.expiresAt = iso ? { timestampValue: iso } : { nullValue: null };
@@ -871,6 +880,82 @@
       msg.textContent = 'تعذر الحفظ: ' + errText(e);
     }).then(function () { $('saveEdit').disabled = false; });
   });
+
+  function devicesOf(lic) {
+    var list = lic && lic.devices;
+    if (!Array.isArray(list)) return [];
+    return list.map(function (d, i) {
+      return {
+        index: i,
+        id: (d && d.deviceId) || (d && d.id) || '',
+        name: (d && d.name) || 'جهاز',
+        at: (d && d.boundAt) || (d && d.at) || ''
+      };
+    });
+  }
+
+  function renderDevices(lic) {
+    var box = $('edDevices');
+    var list = devicesOf(lic);
+    if (!list.length) {
+      box.innerHTML = '<div class="sectlbl">الأجهزة المربوطة</div><p class="muted">مفيش أجهزة مربوطة.</p>';
+      return;
+    }
+    box.innerHTML = '<div class="sectlbl">الأجهزة المربوطة (' + num(list.length) + ' من ' + num(lic.maxDevices || 1) + ')</div>' +
+      list.map(function (d) {
+        return '<div class="dev-row"><span>' + esc(d.name) + '</span>' +
+          '<span class="mono">' + esc(String(d.id).slice(0, 12)) + '</span>' +
+          '<span>' + dateText(d.at) + '</span>' +
+          '<button class="btn btn-danger" data-unbind-device="' + d.index + '">فك ربط</button></div>';
+      }).join('');
+    box.querySelectorAll('[data-unbind-device]').forEach(function (b) {
+      b.addEventListener('click', function () { unbindDevice(Number(b.dataset.unbindDevice)); });
+    });
+  }
+
+  function unbindDevice(index) {
+    if (!editing) return;
+    var lic = editing;
+    var list = devicesOf(lic);
+    var target = list.filter(function (d) { return d.index === index; })[0];
+    if (!target) return;
+    confirmBox('فك ربط ' + (target.name || 'الجهاز') + '؟', 'هيتشال من الأجهزة المربوطة بالترخيص، فيقدر العميل يفعّل على جهاز جديد لحد عدد الأجهزة المسموح.', 'فك الربط', function () {
+      var raw = Array.isArray(lic.devices) ? lic.devices.slice() : [];
+      raw.splice(index, 1);
+      var values = raw.map(function (d) {
+        var fields = {};
+        Object.keys(d || {}).forEach(function (k) {
+          var v = d[k];
+          if (v == null) return;
+          fields[k] = (typeof v === 'number') ? { integerValue: String(v) } : { stringValue: String(v) };
+        });
+        return { mapValue: { fields: fields } };
+      });
+      var fields = {
+        devices: { arrayValue: { values: values } },
+        updatedAt: { timestampValue: new Date().toISOString() },
+        updatedBy: { stringValue: session.uid }
+      };
+      var paths = 'devices&updateMask.fieldPaths=updatedAt&updateMask.fieldPaths=updatedBy';
+      if (lic.deviceId && target.id && lic.deviceId === target.id) {
+        paths = 'devices&updateMask.fieldPaths=deviceId&updateMask.fieldPaths=updatedAt&updateMask.fieldPaths=updatedBy';
+      }
+      return fs('/licenses/' + lic.id + '?updateMask.fieldPaths=' + paths, {
+        method: 'PATCH', body: { fields: fields }
+      }).then(function () {
+        return logAudit('فك ربط جهاز', target.name + ' — ' + String(target.id).slice(0, 12));
+      }).then(function () {
+        toast('تم فك ربط الجهاز');
+        return loadAll();
+      }).then(function () {
+        var again = licenses.filter(function (l) { return l.id === lic.id; })[0];
+        if (again) openEdit(again.id);
+      }).catch(function (e) {
+        $('editMsg').className = 'form-msg bad';
+        $('editMsg').textContent = 'تعذر فك الربط: ' + errText(e);
+      });
+    });
+  }
 
   $('resetPass').addEventListener('click', function () {
     if (!editing) return;
