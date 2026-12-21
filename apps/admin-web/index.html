@@ -1,0 +1,211 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>لوحة إدارة المهندس</title>
+<link rel="icon" type="image/png" sizes="32x32" href="../favicon-32.png">
+<link rel="stylesheet" href="admin.css">
+</head>
+<body>
+
+<!-- تسجيل الدخول -->
+<div class="gate" id="gate" hidden>
+  <form class="gate-card" id="loginForm" autocomplete="on">
+    <div class="gate-mark" aria-hidden="true"></div>
+    <h1>لوحة إدارة المهندس</h1>
+    <p class="gate-sub">دخول مدير النظام</p>
+    <label class="field">
+      <span>البريد الإلكتروني</span>
+      <input id="email" type="email" dir="ltr" autocomplete="username" required>
+    </label>
+    <label class="field">
+      <span>كلمة المرور</span>
+      <input id="password" type="password" dir="ltr" autocomplete="current-password" required>
+    </label>
+    <p class="gate-err" id="loginErr" role="alert"></p>
+    <button class="btn btn-main" id="loginBtn" type="submit">دخول</button>
+  </form>
+</div>
+
+<!-- اللوحة -->
+<div class="shell" id="shell" hidden>
+  <header class="top">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true"></span>
+      <span class="brand-text">لوحة إدارة المهندس</span>
+    </div>
+    <div class="who">
+      <span class="who-mail" id="whoMail"></span>
+      <button class="btn btn-quiet" id="signOut" type="button">خروج</button>
+    </div>
+  </header>
+
+  <nav class="tabs" id="tabs">
+    <button class="tab on" data-view="overview" type="button">نظرة عامة</button>
+    <button class="tab" data-view="keys" type="button">الأكواد</button>
+    <button class="tab" data-view="accounts" type="button">الحسابات</button>
+  </nav>
+
+  <main>
+    <!-- نظرة عامة -->
+    <section class="view" id="view-overview">
+      <div class="stats">
+        <div class="stat">
+          <span class="stat-label">الحسابات</span>
+          <b class="stat-value" id="stAccounts">—</b>
+          <span class="stat-sub">مرتبطة بترخيص</span>
+        </div>
+        <div class="stat">
+          <span class="stat-label">نشطة</span>
+          <b class="stat-value" id="stActive">—</b>
+          <span class="stat-sub" id="stActiveSub">—</span>
+        </div>
+        <div class="stat">
+          <span class="stat-label">موقوفة</span>
+          <b class="stat-value" id="stBlocked">—</b>
+          <span class="stat-sub">محظورة من اللوحة</span>
+        </div>
+        <div class="stat">
+          <span class="stat-label">أكواد في النظام</span>
+          <b class="stat-value" id="stCodes">—</b>
+          <span class="stat-sub" id="stCodesSub">—</span>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head">
+          <h2>أحدث التراخيص</h2>
+          <button class="btn btn-main" data-open-new type="button">كود جديد</button>
+        </div>
+        <div class="list" id="recentList"></div>
+      </div>
+    </section>
+
+    <!-- الأكواد -->
+    <section class="view" id="view-keys" hidden>
+      <div class="toolbar">
+        <div class="filters" id="filters">
+          <button class="chip on" data-filter="all" type="button">الكل</button>
+          <button class="chip" data-filter="issued" type="button">غير مفعّلة</button>
+          <button class="chip" data-filter="active" type="button">مفعّلة</button>
+          <button class="chip" data-filter="blocked" type="button">محظورة</button>
+        </div>
+        <div class="toolbar-end">
+          <input class="search" id="search" type="search" placeholder="بحث بالاسم أو الهاتف أو المعرّف">
+          <button class="btn btn-main" data-open-new type="button">كود جديد</button>
+        </div>
+      </div>
+      <div class="list head">
+        <span>المعرّف</span>
+        <span>الحالة</span>
+        <span>التاجر</span>
+        <span>التاريخ</span>
+        <span></span>
+      </div>
+      <div class="list" id="keysList"></div>
+      <p class="foot" id="keysFoot"></p>
+    </section>
+
+    <!-- الحسابات -->
+    <section class="view" id="view-accounts" hidden>
+      <div class="toolbar">
+        <div class="filters">
+          <span class="muted" id="accountsHint">كل حساب مرتبط بترخيص مفعّل</span>
+        </div>
+        <div class="toolbar-end">
+          <input class="search" id="searchAcc" type="search" placeholder="بحث بالاسم أو الهاتف">
+        </div>
+      </div>
+      <div class="list" id="accountsList"></div>
+    </section>
+  </main>
+
+  <footer class="foot-bar">
+    <span>المهندس — إدارة التراخيص</span>
+    <button class="btn btn-quiet" id="refreshBtn" type="button">تحديث</button>
+  </footer>
+</div>
+
+<!-- نافذة كود جديد -->
+<div class="modal" id="newModal" hidden>
+  <div class="modal-card">
+    <h2>إصدار أكواد تفعيل</h2>
+    <div class="field-row">
+      <label class="field">
+        <span>عدد الأكواد</span>
+        <input id="count" type="number" min="1" max="50" value="1" inputmode="numeric">
+      </label>
+      <label class="field">
+        <span>النوع</span>
+        <select id="kind">
+          <option value="permanent">دائم</option>
+          <option value="trial">بصلاحية (تجريبي)</option>
+        </select>
+      </label>
+    </div>
+    <div id="trialFields" hidden>
+      <div class="field-row">
+        <label class="field">
+          <span>اسم التاجر</span>
+          <input id="tName" type="text" maxlength="80">
+        </label>
+        <label class="field">
+          <span>مدة الصلاحية (أيام)</span>
+          <input id="tDays" type="number" min="1" max="3650" value="30" inputmode="numeric">
+        </label>
+      </div>
+      <div class="field-row">
+        <label class="field">
+          <span>الهاتف</span>
+          <input id="tPhone" type="tel" dir="ltr">
+        </label>
+        <label class="field">
+          <span>البريد</span>
+          <input id="tEmail" type="email" dir="ltr">
+        </label>
+      </div>
+      <label class="field">
+        <span>العنوان</span>
+        <input id="tAddress" type="text">
+      </label>
+    </div>
+    <p class="modal-note">الأكواد تُعرض مرة واحدة بعد الإنشاء. انسخها أو نزّلها قبل إغلاق النافذة.</p>
+    <div class="modal-foot">
+      <button class="btn btn-quiet" data-close-new type="button">إلغاء</button>
+      <button class="btn btn-main" id="createBtn" type="button">إنشاء</button>
+    </div>
+  </div>
+</div>
+
+<!-- نافذة الأكواد الناتجة -->
+<div class="modal" id="codesModal" hidden>
+  <div class="modal-card">
+    <h2>الأكواد الجديدة</h2>
+    <p class="modal-note" id="codesNote"></p>
+    <div class="codes" id="codesBox"></div>
+    <div class="modal-foot">
+      <button class="btn btn-quiet" id="copyAll" type="button">نسخ الكل</button>
+      <button class="btn btn-quiet" id="downloadCodes" type="button">تنزيل ملف</button>
+      <button class="btn btn-main" data-close-codes type="button">تم</button>
+    </div>
+  </div>
+</div>
+
+<!-- تأكيد -->
+<div class="modal" id="confirmModal" hidden>
+  <div class="modal-card narrow">
+    <h2 id="confirmTitle"></h2>
+    <p class="modal-note" id="confirmText"></p>
+    <div class="modal-foot">
+      <button class="btn btn-quiet" id="confirmNo" type="button">إلغاء</button>
+      <button class="btn btn-danger" id="confirmYes" type="button">تأكيد</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast" hidden></div>
+
+<script src="admin.js"></script>
+</body>
+</html>

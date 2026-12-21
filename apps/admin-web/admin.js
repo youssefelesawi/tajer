@@ -1,0 +1,600 @@
+/* لوحة إدارة المهندس — نسخة الويب
+   تعمل مباشرة على نفس مشروع Firebase ونفس كولكشن التراخيص الذي يقرأه برنامج المهندس. */
+(function () {
+  'use strict';
+
+  var API_KEY = 'AIzaSyBQFrR3WnhkxqJIv01ISsACGt7-c-wZUnw';
+  var PROJECT = 'tajebyyoussef';
+  var DOCS = 'https://firestore.googleapis.com/v1/projects/' + PROJECT + '/databases/(default)/documents';
+  var STORE = 'elmohandesAdminSession';
+
+  var session = null;
+  var licenses = [];
+  var tenants = [];
+  var view = 'overview';
+  var filter = 'all';
+  var search = '';
+  var searchAcc = '';
+  var lastCodes = [];
+
+  var $ = function (id) { return document.getElementById(id); };
+
+  /* ---------- أدوات ---------- */
+
+  function esc(v) {
+    return String(v == null ? '' : v)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  function num(v) {
+    return new Intl.NumberFormat('ar-EG').format(Number(v) || 0);
+  }
+
+  function dateText(iso) {
+    if (!iso) return '—';
+    var d = new Date(iso);
+    if (isNaN(d.getTime())) return '—';
+    return d.toLocaleDateString('ar-EG', { day: '2-digit', month: '2-digit', year: 'numeric' });
+  }
+
+  function statusOf(status) {
+    if (status === 'activated' || status === 'active') return { cls: 'on', text: 'مفعّل' };
+    if (status === 'blocked') return { cls: 'off', text: 'محظور' };
+    return { cls: 'wait', text: 'غير مفعّل' };
+  }
+
+  function toast(msg) {
+    var el = $('toast');
+    el.textContent = msg;
+    el.hidden = false;
+    clearTimeout(toast.timer);
+    toast.timer = setTimeout(function () { el.hidden = true; }, 2600);
+  }
+
+  function copy(text) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      return navigator.clipboard.writeText(text);
+    }
+    var ta = document.createElement('textarea');
+    ta.value = text;
+    document.body.appendChild(ta);
+    ta.select();
+    try { document.execCommand('copy'); } catch (e) {}
+    document.body.removeChild(ta);
+    return Promise.resolve();
+  }
+
+  function errText(err) {
+    var raw = String((err && err.message) || err || '');
+    if (raw.indexOf('PERMISSION_DENIED') >= 0 || raw.indexOf('403') >= 0) return 'الصلاحية مرفوضة — تأكد أن الحساب مدير نظام.';
+    if (raw.indexOf('INVALID_ARGUMENT') >= 0) return 'بيانات غير صالحة.';
+    if (raw.indexOf('NOT_FOUND') >= 0) return 'غير موجود.';
+    if (raw.indexOf('UNAUTHENTICATED') >= 0 || raw.indexOf('401') >= 0) return 'انتهت الجلسة، سجّل الدخول من جديد.';
+    return raw || 'حصل خطأ غير متوقع.';
+  }
+
+  /* ---------- Firebase ---------- */
+
+  function signIn(email, password) {
+    return fetch('https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=' + API_KEY, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: email, password: password, returnSecureToken: true })
+    }).then(function (res) {
+      return res.json().then(function (data) {
+        if (!res.ok) {
+          var code = (data && data.error && data.error.message) || '';
+          if (code.indexOf('INVALID_PASSWORD') >= 0 || code.indexOf('INVALID_LOGIN_CREDENTIALS') >= 0 || code.indexOf('EMAIL_NOT_FOUND') >= 0) {
+            throw new Error('البريد أو كلمة المرور غير صحيحة.');
+          }
+          if (code.indexOf('TOO_MANY_ATTEMPTS') >= 0) throw new Error('محاولات كثيرة، حاول بعد قليل.');
+          throw new Error('تعذر تسجيل الدخول.');
+        }
+        return data;
+      });
+    });
+  }
+
+  function refreshSession(refreshToken) {
+    return fetch('https://securetoken.googleapis.com/v1/token?key=' + API_KEY, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ grant_type: 'refresh_token', refresh_token: refreshToken }).toString()
+    }).then(function (res) { return res.json(); }).then(function (data) {
+      if (!data.id_token) throw new Error('انتهت الجلسة.');
+      return { token: data.id_token, refreshToken: data.refresh_token || refreshToken, uid: data.user_id };
+    });
+  }
+
+  function fs(path, opts) {
+    opts = opts || {};
+    var url = DOCS + path + (path.indexOf('?') >= 0 ? '&' : '?') + 'key=' + API_KEY;
+    return fetch(url, {
+      method: opts.method || 'GET',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + session.token },
+      body: opts.body ? JSON.stringify(opts.body) : undefined
+    }).then(function (res) {
+      if (res.status === 404) return null;
+      return res.json().catch(function () { return {}; }).then(function (data) {
+        if (!res.ok) {
+          var msg = (data && data.error && (data.error.message || data.error.status)) || ('HTTP ' + res.status);
+          var e = new Error(msg);
+          e.status = res.status;
+          throw e;
+        }
+        return data;
+      });
+    });
+  }
+
+  function listAll(path) {
+    var out = [];
+    function page(token) {
+      var q = path + '?pageSize=300' + (token ? '&pageToken=' + encodeURIComponent(token) : '');
+      return fs(q).then(function (data) {
+        if (!data) return out;
+        if (data.documents) out = out.concat(data.documents);
+        if (data.nextPageToken) return page(data.nextPageToken);
+        return out;
+      });
+    }
+    return page('');
+  }
+
+  function val(field) {
+    if (!field) return '';
+    if (field.stringValue !== undefined) return field.stringValue;
+    if (field.integerValue !== undefined) return Number(field.integerValue);
+    if (field.booleanValue !== undefined) return field.booleanValue;
+    if (field.timestampValue !== undefined) return field.timestampValue;
+    if (field.mapValue) return mapOf(field.mapValue.fields || {});
+    if (field.nullValue !== undefined) return null;
+    return '';
+  }
+
+  function mapOf(fields) {
+    var out = {};
+    Object.keys(fields || {}).forEach(function (k) { out[k] = val(fields[k]); });
+    return out;
+  }
+
+  function docOf(doc) {
+    var fields = (doc && doc.fields) || {};
+    var out = { id: (doc.name || '').split('/').pop() };
+    Object.keys(fields).forEach(function (k) { out[k] = val(fields[k]); });
+    return out;
+  }
+
+  function isAdmin(uid) {
+    return fs('/admins/' + uid).then(function (doc) {
+      if (!doc) return false;
+      var enabled = doc.fields && doc.fields.enabled;
+      if (!enabled) return true;
+      return enabled.booleanValue !== false;
+    }).catch(function () { return false; });
+  }
+
+  /* ---------- تحميل البيانات ---------- */
+
+  function loadAll() {
+    return Promise.all([listAll('/licenses'), listAll('/tenants')]).then(function (res) {
+      licenses = (res[0] || []).map(docOf);
+      tenants = (res[1] || []).map(docOf);
+      licenses.sort(function (a, b) {
+        var da = Date.parse(a.createdAt || a.activatedAt || '') || 0;
+        var db = Date.parse(b.createdAt || b.activatedAt || '') || 0;
+        return db - da;
+      });
+      render();
+    });
+  }
+
+  function merchantName(lic) {
+    if (lic.merchant && lic.merchant.name) return lic.merchant.name;
+    if (lic.issuedFor) return lic.issuedFor;
+    return '';
+  }
+
+  /* ---------- العرض ---------- */
+
+  function render() {
+    renderStats();
+    renderRecent();
+    renderKeys();
+    renderAccounts();
+  }
+
+  function renderStats() {
+    var active = licenses.filter(function (l) { return l.status === 'activated' || l.status === 'active'; });
+    var blocked = licenses.filter(function (l) { return l.status === 'blocked'; });
+    var issued = licenses.filter(function (l) { return l.status === 'issued'; });
+    $('stAccounts').textContent = num(active.length + blocked.length);
+    $('stActive').textContent = num(active.length);
+    $('stActiveSub').textContent = (active.length + blocked.length)
+      ? '٪' + num(Math.round((active.length / (active.length + blocked.length)) * 100)) + ' من الحسابات'
+      : '—';
+    $('stBlocked').textContent = num(blocked.length);
+    $('stCodes').textContent = num(licenses.length);
+    $('stCodesSub').textContent = num(issued.length) + ' غير مفعّل';
+  }
+
+  function rowHtml(lic) {
+    var st = statusOf(lic.status);
+    var name = merchantName(lic);
+    var acts = [];
+    acts.push('<button class="btn btn-quiet" data-copy="' + esc(lic.id) + '">نسخ</button>');
+    if (lic.status === 'activated' || lic.status === 'active') {
+      acts.push('<button class="btn btn-danger" data-block="' + esc(lic.id) + '">حظر</button>');
+    } else if (lic.status === 'blocked') {
+      acts.push('<button class="btn btn-quiet" data-unblock="' + esc(lic.id) + '">إلغاء الحظر</button>');
+    } else if (lic.status === 'issued') {
+      acts.push('<button class="btn btn-danger" data-delete="' + esc(lic.id) + '">حذف</button>');
+    }
+    return '<div class="row">' +
+      '<span class="id">' + esc(lic.id.slice(0, 10)) + '…</span>' +
+      '<span class="pill ' + st.cls + '"><i></i>' + st.text + '</span>' +
+      '<span class="name">' + (name ? esc(name) : '<span class="muted">—</span>') + '</span>' +
+      '<span class="date">' + dateText(lic.createdAt || lic.activatedAt) + '</span>' +
+      '<span class="acts">' + acts.join('') + '</span>' +
+      '</div>';
+  }
+
+  function bindRows(root) {
+    root.querySelectorAll('[data-copy]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        copy(b.dataset.copy).then(function () { toast('تم نسخ المعرّف'); });
+      });
+    });
+    root.querySelectorAll('[data-block]').forEach(function (b) {
+      b.addEventListener('click', function () { askBlock(b.dataset.block); });
+    });
+    root.querySelectorAll('[data-unblock]').forEach(function (b) {
+      b.addEventListener('click', function () { setStatus(b.dataset.unblock, 'activated', 'تم إلغاء الحظر'); });
+    });
+    root.querySelectorAll('[data-delete]').forEach(function (b) {
+      b.addEventListener('click', function () { askDelete(b.dataset.delete); });
+    });
+  }
+
+  function renderRecent() {
+    var box = $('recentList');
+    var list = licenses.slice(0, 6);
+    if (!list.length) {
+      box.innerHTML = '<p class="empty">لا توجد تراخيص بعد.</p>';
+      return;
+    }
+    box.innerHTML = list.map(rowHtml).join('');
+    bindRows(box);
+  }
+
+  function renderKeys() {
+    var term = search.trim().toLowerCase();
+    var list = licenses.filter(function (l) {
+      if (filter === 'issued' && l.status !== 'issued') return false;
+      if (filter === 'active' && !(l.status === 'activated' || l.status === 'active')) return false;
+      if (filter === 'blocked' && l.status !== 'blocked') return false;
+      if (!term) return true;
+      var hay = [l.id, merchantName(l), l.merchant && l.merchant.phone, l.merchant && l.merchant.email]
+        .filter(Boolean).join(' ').toLowerCase();
+      return hay.indexOf(term) >= 0;
+    });
+    var box = $('keysList');
+    box.innerHTML = list.length ? list.map(rowHtml).join('') : '<p class="empty">لا توجد نتائج مطابقة.</p>';
+    bindRows(box);
+    $('keysFoot').textContent = num(list.length) + ' من ' + num(licenses.length) + ' كود';
+  }
+
+  function renderAccounts() {
+    var term = searchAcc.trim().toLowerCase();
+    var list = licenses.filter(function (l) {
+      if (!l.tenantId) return false;
+      if (!term) return true;
+      var hay = [merchantName(l), l.merchant && l.merchant.phone, l.merchant && l.merchant.email, l.tenantId]
+        .filter(Boolean).join(' ').toLowerCase();
+      return hay.indexOf(term) >= 0;
+    });
+    var box = $('accountsList');
+    if (!list.length) {
+      box.innerHTML = '<p class="empty">لا توجد حسابات مفعّلة.</p>';
+      return;
+    }
+    box.innerHTML = list.map(function (lic) {
+      var st = statusOf(lic.status);
+      var t = tenants.filter(function (x) { return x.id === lic.tenantId; })[0] || {};
+      var name = merchantName(lic) || ('حساب ' + String(lic.tenantId).slice(0, 6));
+      var act = (lic.status === 'blocked')
+        ? '<button class="btn btn-quiet" data-unblock="' + esc(lic.id) + '">إلغاء الحظر</button>'
+        : '<button class="btn btn-danger" data-block="' + esc(lic.id) + '">حظر الحساب</button>';
+      return '<div class="row">' +
+        '<span class="name">' + esc(name) + '</span>' +
+        '<span class="pill ' + st.cls + '"><i></i>' + st.text + '</span>' +
+        '<span class="date">' + esc((lic.merchant && lic.merchant.phone) || '—') + '</span>' +
+        '<span class="date">' + dateText(lic.activatedAt || lic.createdAt) + '</span>' +
+        '<span class="acts">' + act + '</span>' +
+        '</div>';
+    }).join('');
+    bindRows(box);
+  }
+
+  /* ---------- الأفعال ---------- */
+
+  function setStatus(id, status, okMsg) {
+    return fs('/licenses/' + id + '?updateMask.fieldPaths=status', {
+      method: 'PATCH',
+      body: { fields: { status: { stringValue: status } } }
+    }).then(function () {
+      toast(okMsg);
+      return loadAll();
+    }).catch(function (e) { toast('تعذر التغيير: ' + errText(e)); });
+  }
+
+  function askBlock(id) {
+    var lic = licenses.filter(function (l) { return l.id === id; })[0] || {};
+    var name = merchantName(lic) || 'هذا الحساب';
+    confirmBox('حظر ' + name + '؟', 'سيتوقف التفعيل على جهازه عند أول تحقق من الترخيص، ويظهر له أن الحساب موقوف من لوحة الإدارة.', 'حظر', function () {
+      return setStatus(id, 'blocked', 'تم حظر الحساب');
+    });
+  }
+
+  function askDelete(id) {
+    confirmBox('حذف الكود؟', 'الكود غير مستخدم. بعد الحذف لا يمكن تفعيله مرة أخرى.', 'حذف', function () {
+      return fs('/licenses/' + id, { method: 'DELETE' }).then(function () {
+        toast('تم حذف الكود');
+        return loadAll();
+      }).catch(function (e) { toast('تعذر الحذف: ' + errText(e)); });
+    });
+  }
+
+  var confirmAction = null;
+  function confirmBox(title, text, yesLabel, action) {
+    $('confirmTitle').textContent = title;
+    $('confirmText').textContent = text;
+    $('confirmYes').textContent = yesLabel;
+    confirmAction = action;
+    $('confirmModal').hidden = false;
+  }
+
+  /* ---------- توليد الأكواد ---------- */
+
+  var ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+
+  function randomKey() {
+    var bytes = new Uint8Array(16);
+    crypto.getRandomValues(bytes);
+    var chars = [];
+    for (var i = 0; i < 16; i++) chars.push(ALPHABET[bytes[i] % ALPHABET.length]);
+    return chars.join('').replace(/(.{4})(?=.)/g, '$1-');
+  }
+
+  function sha256Hex(text) {
+    return crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)).then(function (buf) {
+      return Array.prototype.map.call(new Uint8Array(buf), function (b) {
+        return b.toString(16).padStart(2, '0');
+      }).join('');
+    });
+  }
+
+  function createKeys(count, opts) {
+    var jobs = [];
+    var codes = [];
+    for (var i = 0; i < count; i++) {
+      (function () {
+        var key = randomKey();
+        codes.push(key);
+        jobs.push(sha256Hex(key.trim().toUpperCase()).then(function (hash) {
+          var fields;
+          if (opts.kind === 'trial') {
+            var expires = new Date(Date.now() + opts.days * 86400000);
+            fields = {
+              status: { stringValue: 'issued' },
+              tenantId: { stringValue: '' },
+              activationType: { stringValue: 'code' },
+              expiresAt: { timestampValue: expires.toISOString() },
+              trialDurationDays: { integerValue: String(opts.days) },
+              issuedFor: { stringValue: opts.name },
+              merchant: {
+                mapValue: {
+                  fields: {
+                    name: { stringValue: opts.name },
+                    phone: { stringValue: opts.phone },
+                    email: { stringValue: opts.email },
+                    address: { stringValue: opts.address }
+                  }
+                }
+              }
+            };
+          } else {
+            fields = { status: { stringValue: 'issued' }, tenantId: { stringValue: '' } };
+          }
+          return fs('/licenses/' + hash, { method: 'PATCH', body: { fields: fields } });
+        }));
+      })();
+    }
+    return Promise.all(jobs).then(function () { return codes; });
+  }
+
+  function showCodes(codes, opts) {
+    lastCodes = codes;
+    $('codesNote').textContent = opts.kind === 'trial'
+      ? ('أكواد بصلاحية ' + opts.days + ' يوم' + (opts.name ? ' — ' + opts.name : '') + '. تُعرض مرة واحدة فقط.')
+      : 'أكواد دائمة. تُعرض مرة واحدة فقط، فانسخها الآن.';
+    $('codesBox').innerHTML = codes.map(function (c) { return '<div>' + esc(c) + '</div>'; }).join('');
+    $('codesModal').hidden = false;
+  }
+
+  /* ---------- التنقل ---------- */
+
+  function showView(name) {
+    view = name;
+    ['overview', 'keys', 'accounts'].forEach(function (v) {
+      $('view-' + v).hidden = (v !== name);
+    });
+    document.querySelectorAll('.tab').forEach(function (t) {
+      t.classList.toggle('on', t.dataset.view === name);
+    });
+  }
+
+  /* ---------- الدخول ---------- */
+
+  function openShell() {
+    $('gate').hidden = true;
+    $('shell').hidden = false;
+    $('whoMail').textContent = session.email || '';
+    showView('overview');
+  }
+
+  function showGate(msg) {
+    $('shell').hidden = true;
+    $('gate').hidden = false;
+    $('loginErr').textContent = msg || '';
+  }
+
+  function boot() {
+    var saved = null;
+    try { saved = JSON.parse(localStorage.getItem(STORE) || 'null'); } catch (e) {}
+    if (!saved || !saved.refreshToken) { showGate(''); return; }
+    refreshSession(saved.refreshToken).then(function (fresh) {
+      session = { token: fresh.token, refreshToken: fresh.refreshToken, uid: fresh.uid, email: saved.email };
+      return isAdmin(fresh.uid).then(function (ok) {
+        if (!ok) throw new Error('not-admin');
+        localStorage.setItem(STORE, JSON.stringify(session));
+        openShell();
+        return loadAll().catch(function (e) { toast(errText(e)); });
+      });
+    }).catch(function (e) {
+      localStorage.removeItem(STORE);
+      showGate(e && e.message === 'not-admin' ? 'الحساب ده مش مدير نظام.' : 'انتهت الجلسة، سجّل الدخول من جديد.');
+    });
+  }
+
+  /* ---------- الأحداث ---------- */
+
+  $('loginForm').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var email = $('email').value.trim();
+    var password = $('password').value;
+    if (!email || !password) { $('loginErr').textContent = 'اكتب البريد وكلمة المرور.'; return; }
+    $('loginBtn').disabled = true;
+    $('loginErr').textContent = 'جاري الدخول...';
+    signIn(email, password).then(function (data) {
+      session = { token: data.idToken, refreshToken: data.refreshToken, uid: data.localId, email: email };
+      return isAdmin(data.localId).then(function (ok) {
+        if (!ok) { session = null; throw new Error('الحساب ده مش مدير نظام.'); }
+        localStorage.setItem(STORE, JSON.stringify(session));
+        $('loginErr').textContent = '';
+        $('password').value = '';
+        openShell();
+        return loadAll().catch(function (err) { toast(errText(err)); });
+      });
+    }).catch(function (err) {
+      $('loginErr').textContent = errText(err);
+    }).then(function () { $('loginBtn').disabled = false; });
+  });
+
+  $('signOut').addEventListener('click', function () {
+    localStorage.removeItem(STORE);
+    session = null;
+    licenses = [];
+    tenants = [];
+    showGate('');
+  });
+
+  $('refreshBtn').addEventListener('click', function () {
+    loadAll().then(function () { toast('تم التحديث'); }).catch(function (e) { toast(errText(e)); });
+  });
+
+  document.querySelectorAll('.tab').forEach(function (t) {
+    t.addEventListener('click', function () { showView(t.dataset.view); });
+  });
+
+  document.querySelectorAll('[data-open-new]').forEach(function (b) {
+    b.addEventListener('click', function () {
+      $('newModal').hidden = false;
+      $('codesBox').innerHTML = '';
+    });
+  });
+
+  document.querySelectorAll('[data-close-new]').forEach(function (b) {
+    b.addEventListener('click', function () { $('newModal').hidden = true; });
+  });
+  document.querySelectorAll('[data-close-codes]').forEach(function (b) {
+    b.addEventListener('click', function () { $('codesModal').hidden = true; });
+  });
+
+  $('kind').addEventListener('change', function () {
+    $('trialFields').hidden = $('kind').value !== 'trial';
+  });
+
+  $('createBtn').addEventListener('click', function () {
+    var count = Math.max(1, Math.min(50, Number($('count').value) || 1));
+    var kind = $('kind').value;
+    var opts = { kind: kind, days: 30, name: '', phone: '', email: '', address: '' };
+    if (kind === 'trial') {
+      opts.days = Math.max(1, Math.min(3650, Number($('tDays').value) || 30));
+      opts.name = $('tName').value.trim();
+      opts.phone = $('tPhone').value.trim();
+      opts.email = $('tEmail').value.trim();
+      opts.address = $('tAddress').value.trim();
+      if (!opts.name) { toast('اكتب اسم التاجر'); return; }
+      if (!opts.phone) { toast('اكتب رقم الهاتف'); return; }
+      if (!opts.email) { toast('اكتب البريد'); return; }
+    }
+    $('createBtn').disabled = true;
+    createKeys(count, opts).then(function (codes) {
+      $('newModal').hidden = true;
+      showCodes(codes, opts);
+      return loadAll();
+    }).catch(function (e) {
+      toast('تعذر الإنشاء: ' + errText(e));
+    }).then(function () { $('createBtn').disabled = false; });
+  });
+
+  $('copyAll').addEventListener('click', function () {
+    copy(lastCodes.join('\n')).then(function () { toast('تم نسخ الأكواد'); });
+  });
+
+  $('downloadCodes').addEventListener('click', function () {
+    var text = 'أكواد تفعيل المهندس\n' + new Date().toLocaleString('ar-EG') + '\n\n' + lastCodes.join('\n') + '\n';
+    var blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'elmohandes-codes.txt';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(function () { URL.revokeObjectURL(a.href); }, 2000);
+  });
+
+  $('confirmNo').addEventListener('click', function () {
+    $('confirmModal').hidden = true;
+    confirmAction = null;
+  });
+  $('confirmYes').addEventListener('click', function () {
+    var fn = confirmAction;
+    $('confirmModal').hidden = true;
+    confirmAction = null;
+    if (fn) fn();
+  });
+
+  $('search').addEventListener('input', function () {
+    search = $('search').value;
+    renderKeys();
+  });
+  $('searchAcc').addEventListener('input', function () {
+    searchAcc = $('searchAcc').value;
+    renderAccounts();
+  });
+
+  document.querySelectorAll('#filters .chip').forEach(function (c) {
+    c.addEventListener('click', function () {
+      filter = c.dataset.filter;
+      document.querySelectorAll('#filters .chip').forEach(function (x) {
+        x.classList.toggle('on', x === c);
+      });
+      renderKeys();
+    });
+  });
+
+  boot();
+})();
