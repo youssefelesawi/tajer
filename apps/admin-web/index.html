@@ -246,6 +246,39 @@
   </div>
 </div>
 
+<!-- تعديل حساب -->
+<div class="modal" id="editModal" hidden>
+  <div class="modal-card">
+    <h2 id="editTitle">تعديل حساب</h2>
+    <div class="field-row">
+      <label class="field"><span>الاسم</span><input id="edName" type="text" maxlength="80"></label>
+      <label class="field"><span>الموبايل</span><input id="edPhone" type="tel" dir="ltr"></label>
+    </div>
+    <div class="field-row">
+      <label class="field"><span>البريد</span><input id="edEmail" type="email" dir="ltr"></label>
+      <label class="field"><span>اسم المؤسسة</span><input id="edOrg" type="text" maxlength="120"></label>
+    </div>
+    <div class="field-row">
+      <label class="field"><span>انتهاء الترخيص</span><input id="edExpiry" type="date"></label>
+      <label class="field"><span>حالة الترخيص</span>
+        <select id="edStatus">
+          <option value="activated">مفعّل</option>
+          <option value="blocked">موقوف</option>
+        </select>
+      </label>
+    </div>
+    <label class="field"><span>ملاحظة داخلية</span><input id="edNote" type="text" maxlength="1000"></label>
+    <p class="modal-note">الاسم والموبايل والبريد بيتكتبوا في بيانات الترخيص اللي البرنامج بيقرأها عند التفعيل. اسم المؤسسة والملاحظة داخليين في لوحة الإدارة بس.</p>
+    <p class="form-msg" id="editMsg"></p>
+    <div class="modal-foot">
+      <button class="btn btn-quiet" id="resetPass" type="button">إرسال رابط تغيير كلمة المرور</button>
+      <button class="btn btn-quiet" data-close-edit type="button">إغلاق</button>
+      <button class="btn btn-main" id="saveEdit" type="button">حفظ</button>
+    </div>
+    <div class="audit" id="editAudit"></div>
+  </div>
+</div>
+
 <div class="toast" id="toast" hidden></div>
 
 <script src="admin.js"></script>
