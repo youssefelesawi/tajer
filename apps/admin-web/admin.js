@@ -427,7 +427,7 @@
 
   function showView(name) {
     view = name;
-    ['overview', 'keys', 'accounts'].forEach(function (v) {
+    ['overview', 'keys', 'accounts', 'me'].forEach(function (v) {
       $('view-' + v).hidden = (v !== name);
     });
     document.querySelectorAll('.tab').forEach(function (t) {
@@ -441,6 +441,7 @@
     $('gate').hidden = true;
     $('shell').hidden = false;
     $('whoMail').textContent = session.email || '';
+    $('meMail').textContent = session.email || '';
     showView('overview');
   }
 
@@ -456,6 +457,8 @@
     if (!saved || !saved.refreshToken) { showGate(''); return; }
     refreshSession(saved.refreshToken).then(function (fresh) {
       session = { token: fresh.token, refreshToken: fresh.refreshToken, uid: fresh.uid, email: saved.email };
+      var liveEmail = emailFromToken(fresh.token);
+      if (liveEmail) session.email = liveEmail;
       return isAdmin(fresh.uid).then(function (ok) {
         if (!ok) throw new Error('not-admin');
         localStorage.setItem(STORE, JSON.stringify(session));
@@ -593,6 +596,115 @@
         x.classList.toggle('on', x === c);
       });
       renderKeys();
+    });
+  });
+
+  /* ---------- حسابي ---------- */
+
+  function authError(data) {
+    var code = String((data && data.error && data.error.message) || '');
+    if (code.indexOf('EMAIL_EXISTS') >= 0) return 'البريد ده مستخدم بالفعل.';
+    if (code.indexOf('INVALID_EMAIL') >= 0) return 'صيغة البريد غير صحيحة.';
+    if (code.indexOf('WEAK_PASSWORD') >= 0) return 'كلمة المرور ضعيفة، اختار كلمة أقوى.';
+    if (code.indexOf('INVALID_PASSWORD') >= 0 || code.indexOf('INVALID_LOGIN_CREDENTIALS') >= 0) return 'كلمة المرور الحالية غير صحيحة.';
+    if (code.indexOf('TOO_MANY_ATTEMPTS') >= 0) return 'محاولات كثيرة، حاول بعد قليل.';
+    if (code.indexOf('REQUIRES_RECENT_LOGIN') >= 0) return 'سجّل الدخول من جديد ثم أعد المحاولة.';
+    if (code.indexOf('OPERATION_NOT_ALLOWED') >= 0) return 'العملية دي مش مسموحة للحساب ده.';
+    return 'تعذر الحفظ، حاول تاني.';
+  }
+
+  function updateAccount(freshToken, payload) {
+    var body = { idToken: freshToken, returnSecureToken: true };
+    Object.keys(payload).forEach(function (k) { body[k] = payload[k]; });
+    return fetch('https://identitytoolkit.googleapis.com/v1/accounts:update?key=' + API_KEY, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    }).then(function (res) {
+      return res.json().then(function (data) {
+        if (!res.ok) throw new Error(authError(data));
+        return data;
+      });
+    });
+  }
+
+  function applySession(data) {
+    session = { token: data.idToken, refreshToken: data.refreshToken, uid: data.localId, email: data.email };
+    localStorage.setItem(STORE, JSON.stringify(session));
+    $('whoMail').textContent = session.email;
+    $('meMail').textContent = session.email;
+  }
+
+  function emailFromToken(idToken) {
+    try {
+      var part = idToken.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
+      var json = decodeURIComponent(atob(part).split('').map(function (c) {
+        return '%' + ('00' + c.charCodeAt(0).toString(16)).slice(-2);
+      }).join(''));
+      return JSON.parse(json).email || '';
+    } catch (e) { return ''; }
+  }
+
+  function sendEmailChange(freshToken, next) {
+    return fetch('https://identitytoolkit.googleapis.com/v1/accounts:sendOobCode?key=' + API_KEY, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ requestType: 'VERIFY_AND_CHANGE_EMAIL', idToken: freshToken, newEmail: next })
+    }).then(function (res) {
+      return res.json().then(function (data) {
+        if (!res.ok) throw new Error(authError(data));
+        return data;
+      });
+    });
+  }
+
+  $('emailForm').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var next = $('newEmail').value.trim();
+    var pass = $('emailPass').value;
+    var msg = $('emailMsg');
+    msg.className = 'form-msg';
+    if (!next) { msg.textContent = 'اكتب البريد الجديد.'; return; }
+    if (!pass) { msg.textContent = 'اكتب كلمة المرور الحالية.'; return; }
+    msg.textContent = 'جاري الإرسال...';
+    signIn(session.email, pass).then(function (fresh) {
+      return sendEmailChange(fresh.idToken, next).then(function () {
+        msg.className = 'form-msg ok';
+        msg.textContent = 'بعتنالك رسالة تأكيد على البريد الجديد (' + next + '). افتح الرابط اللي فيها وبعدها البريد بيتغيّر تلقائيًا — بيانات التراخيص والحسابات مربوطة بمعرّف الحساب، فمفيش حاجة تانية تتغيّر.';
+        $('emailPass').value = '';
+        $('newEmail').value = '';
+        toast('تم إرسال رسالة التأكيد');
+      });
+    }).catch(function (err) {
+      msg.className = 'form-msg bad';
+      msg.textContent = err.message || 'تعذر الإرسال.';
+    });
+  });
+
+  $('passForm').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var oldPass = $('oldPass').value;
+    var p1 = $('newPass').value;
+    var p2 = $('newPass2').value;
+    var msg = $('passMsg');
+    msg.className = 'form-msg';
+    if (!oldPass) { msg.textContent = 'اكتب كلمة المرور الحالية.'; return; }
+    if (p1.length < 8) { msg.textContent = 'كلمة المرور الجديدة لازم ٨ أحرف على الأقل.'; return; }
+    if (p1 !== p2) { msg.textContent = 'التأكيد مش مطابق.'; return; }
+    msg.textContent = 'جاري الحفظ...';
+    signIn(session.email, oldPass).then(function (fresh) {
+      return updateAccount(fresh.idToken, { password: p1 }).then(function (data) {
+        applySession(data);
+        msg.className = 'form-msg ok';
+        msg.textContent = 'تم تغيير كلمة المرور، وأنت مسجّل الدخول.';
+        $('oldPass').value = '';
+        $('newPass').value = '';
+        $('newPass2').value = '';
+        toast('تم تغيير كلمة المرور');
+      });
+    }).catch(function (err) {
+      msg.className = 'form-msg bad';
+      msg.textContent = err.message || 'تعذر الحفظ.';
     });
   });
 

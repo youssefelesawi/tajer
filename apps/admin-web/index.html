@@ -45,6 +45,7 @@
     <button class="tab on" data-view="overview" type="button">نظرة عامة</button>
     <button class="tab" data-view="keys" type="button">الأكواد</button>
     <button class="tab" data-view="accounts" type="button">الحسابات</button>
+    <button class="tab" data-view="me" type="button">حسابي</button>
   </nav>
 
   <main>
@@ -118,6 +119,47 @@
         </div>
       </div>
       <div class="list" id="accountsList"></div>
+    </section>
+    <!-- حسابي -->
+    <section class="view" id="view-me" hidden>
+      <div class="panel">
+        <div class="panel-head"><h2>بيانات الدخول</h2></div>
+        <p class="muted">الحساب الحالي: <b id="meMail" dir="ltr"></b></p>
+
+        <div class="split">
+          <form class="sub" id="emailForm">
+            <h3>تغيير البريد الإلكتروني</h3>
+            <label class="field">
+              <span>البريد الجديد</span>
+              <input id="newEmail" type="email" dir="ltr" autocomplete="email" required>
+            </label>
+            <label class="field">
+              <span>كلمة المرور الحالية</span>
+              <input id="emailPass" type="password" dir="ltr" autocomplete="current-password" required>
+            </label>
+            <p class="form-msg" id="emailMsg"></p>
+            <button class="btn btn-main" type="submit">حفظ البريد</button>
+          </form>
+
+          <form class="sub" id="passForm">
+            <h3>تغيير كلمة المرور</h3>
+            <label class="field">
+              <span>كلمة المرور الحالية</span>
+              <input id="oldPass" type="password" dir="ltr" autocomplete="current-password" required>
+            </label>
+            <label class="field">
+              <span>كلمة المرور الجديدة</span>
+              <input id="newPass" type="password" dir="ltr" autocomplete="new-password" required>
+            </label>
+            <label class="field">
+              <span>تأكيد كلمة المرور الجديدة</span>
+              <input id="newPass2" type="password" dir="ltr" autocomplete="new-password" required>
+            </label>
+            <p class="form-msg" id="passMsg"></p>
+            <button class="btn btn-main" type="submit">حفظ كلمة المرور</button>
+          </form>
+        </div>
+      </div>
     </section>
   </main>
 
