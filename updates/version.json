@@ -1,6 +1,6 @@
 {
-  "version": "1.2.3",
-  "file": "Tajer-Setup-1.2.3.exe",
-  "notes": "تحديث إلزامي إلى الإصدار 1.2.3 للحزم المحددة.",
-  "downloadUrl": "https://github.com/youssefelesawi/tajer/releases/download/1.2.3/Tajer-Setup-1.2.3.exe"
+  "version": "1.0.2",
+  "file": "Elmohandes-Setup-1.0.2.exe",
+  "notes": "اصلاح المشاكل التقنيه\nتحسينات الواجهه\nتحسين انشاء الفواتير\nرسوميات عصريه\nتحسين الطباعة",
+  "downloadUrl": "https://github.com/youssefelesawi/tajer/releases/download/1.0.2/Elmohandes-Setup-1.0.2.exe"
 }
